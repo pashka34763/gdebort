@@ -1,0 +1,78 @@
+"""Клиент AirLabs: статус рейса в реальном времени."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+TIME_FORMAT = "%Y-%m-%d %H:%M"
+FINAL_STATUSES = {"landed", "cancelled"}
+
+
+def parse_local(value: str | None) -> datetime | None:
+    """Превращает '2026-10-05 22:30' в datetime. Пустое значение -> None."""
+    if not value:
+        return None
+    return datetime.strptime(value, TIME_FORMAT)
+
+
+def minutes_between(start: datetime | None, end: datetime | None) -> int | None:
+    """Сколько минут от start до end. Если одного из времён нет -> None."""
+    if start is None or end is None:
+        return None
+    return round((end - start).total_seconds() / 60)
+
+
+@dataclass
+class FlightSnapshot:
+    """Состояние рейса на момент запроса к AirLabs."""
+
+    flight_iata: str
+    status: str
+    dep_iata: str
+    arr_iata: str
+    dep_time: datetime | None
+    dep_estimated: datetime | None
+    dep_actual: datetime | None
+    arr_time: datetime | None
+    arr_estimated: datetime | None
+    arr_actual: datetime | None
+    dep_gate: str | None
+    arr_baggage: str | None
+    percent: int | None
+    eta: int | None
+    updated: int | None
+
+    @classmethod
+    def from_response(cls, data: dict) -> "FlightSnapshot":
+        """Собирает снимок из словаря response, который вернул AirLabs."""
+        return cls(
+            flight_iata=data.get("flight_iata") or "",
+            status=data.get("status") or "unknown",
+            dep_iata=data.get("dep_iata") or "",
+            arr_iata=data.get("arr_iata") or "",
+            dep_time=parse_local(data.get("dep_time")),
+            dep_estimated=parse_local(data.get("dep_estimated")),
+            dep_actual=parse_local(data.get("dep_actual")),
+            arr_time=parse_local(data.get("arr_time")),
+            arr_estimated=parse_local(data.get("arr_estimated")),
+            arr_actual=parse_local(data.get("arr_actual")),
+            dep_gate=data.get("dep_gate"),
+            arr_baggage=data.get("arr_baggage"),
+            percent=data.get("percent"),
+            eta=data.get("eta"),
+            updated=data.get("updated"),
+        )
+
+    @property
+    def is_final(self) -> bool:
+        """Рейс завершён - опрашивать AirLabs дальше незачем."""
+        return self.status in FINAL_STATUSES
+
+    @property
+    def dep_delay_min(self) -> int | None:
+        """Задержка вылета в минутах: факт (или прогноз) минус план."""
+        return minutes_between(self.dep_time, self.dep_actual or self.dep_estimated)
+
+    @property
+    def arr_delay_min(self) -> int | None:
+        """Отклонение прилёта в минутах. Минус - прилетит раньше плана."""
+        return minutes_between(self.arr_time, self.arr_actual or self.arr_estimated)
