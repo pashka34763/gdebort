@@ -3,6 +3,12 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+import requests
+
+from gdebort import config
+
+NOT_FOUND_MESSAGE = "Flight not found"
+API_URL = "https://airlabs.co/api/v9/flight"
 TIME_FORMAT = "%Y-%m-%d %H:%M"
 FINAL_STATUSES = {"landed", "cancelled"}
 
@@ -76,3 +82,48 @@ class FlightSnapshot:
     def arr_delay_min(self) -> int | None:
         """Отклонение прилёта в минутах. Минус - прилетит раньше плана."""
         return minutes_between(self.arr_time, self.arr_actual or self.arr_estimated)
+
+
+class AirLabsError(Exception):
+    """AirLabs вернул ошибку или не ответил."""
+
+
+def fetch_raw(flight_iata: str) -> dict:
+    """Запрашивает рейс у AirLabs. Возвращает словарь response, {} - если рейс не найден."""
+    if not config.AIRLABS_API_KEY:
+        raise AirLabsError("AIRLABS_API_KEY не задан в .env")
+
+    try:
+        resp = requests.get(
+            API_URL,
+            params={"flight_iata": flight_iata, "api_key": config.AIRLABS_API_KEY},
+            timeout=config.HTTP_TIMEOUT,
+        )
+    except requests.Timeout:
+        raise AirLabsError(f"AirLabs не ответил за {config.HTTP_TIMEOUT} с") from None
+    except requests.RequestException as exc:
+        raise AirLabsError(f"Нет связи с AirLabs: {type(exc).__name__}") from None
+
+    if resp.status_code != 200:
+        raise AirLabsError(f"AirLabs вернул HTTP {resp.status_code}")
+
+    try:
+        data = resp.json()
+    except ValueError:
+        raise AirLabsError("AirLabs вернул не JSON") from None
+
+    error = data.get("error")
+    if error:
+        if error.get("message") == NOT_FOUND_MESSAGE:
+            return {}
+        raise AirLabsError(f"AirLabs: {error.get('message')}")
+
+    return data.get("response") or {}
+
+
+def fetch_flight(flight_iata: str) -> FlightSnapshot | None:
+    """Текущий статус рейса. None - если AirLabs такого рейса не знает."""
+    data = fetch_raw(flight_iata.strip().upper())
+    if not data:
+        return None
+    return FlightSnapshot.from_response(data)
