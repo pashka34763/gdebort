@@ -74,14 +74,24 @@ class FlightSnapshot:
         return self.status in FINAL_STATUSES
 
     @property
+    def dep_expected(self) -> datetime | None:
+        """Лучшее известное время вылета: факт, иначе прогноз."""
+        return self.dep_actual or self.dep_estimated
+
+    @property
+    def arr_expected(self) -> datetime | None:
+        """Лучшее известное время прилёта: факт, иначе прогноз."""
+        return self.arr_actual or self.arr_estimated
+
+    @property
     def dep_delay_min(self) -> int | None:
         """Задержка вылета в минутах: факт (или прогноз) минус план."""
-        return minutes_between(self.dep_time, self.dep_actual or self.dep_estimated)
+        return minutes_between(self.dep_time, self.dep_expected)
 
     @property
     def arr_delay_min(self) -> int | None:
         """Отклонение прилёта в минутах. Минус - прилетит раньше плана."""
-        return minutes_between(self.arr_time, self.arr_actual or self.arr_estimated)
+        return minutes_between(self.arr_time, self.arr_expected)
 
 
 class AirLabsError(Exception):
