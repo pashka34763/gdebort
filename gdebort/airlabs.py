@@ -1,7 +1,7 @@
 """Клиент AirLabs: статус рейса в реальном времени."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 import requests
 
@@ -18,6 +18,12 @@ def parse_local(value: str | None) -> datetime | None:
     if not value:
         return None
     return datetime.strptime(value, TIME_FORMAT)
+
+
+def parse_utc(value: str | None) -> datetime | None:
+    """Время UTC от AirLabs -> datetime с часовым поясом UTC."""
+    local = parse_local(value)
+    return local.replace(tzinfo=timezone.utc) if local else None
 
 
 def minutes_between(start: datetime | None, end: datetime | None) -> int | None:
@@ -46,6 +52,12 @@ class FlightSnapshot:
     percent: int | None
     eta: int | None
     updated: int | None
+    dep_time_utc: datetime | None
+    dep_estimated_utc: datetime | None
+    dep_actual_utc: datetime | None
+    arr_time_utc: datetime | None
+    arr_estimated_utc: datetime | None
+    arr_actual_utc: datetime | None
 
     @classmethod
     def from_response(cls, data: dict) -> "FlightSnapshot":
@@ -66,6 +78,12 @@ class FlightSnapshot:
             percent=data.get("percent"),
             eta=data.get("eta"),
             updated=data.get("updated"),
+            dep_time_utc=parse_utc(data.get("dep_time_utc")),
+            dep_estimated_utc=parse_utc(data.get("dep_estimated_utc")),
+            dep_actual_utc=parse_utc(data.get("dep_actual_utc")),
+            arr_time_utc=parse_utc(data.get("arr_time_utc")),
+            arr_estimated_utc=parse_utc(data.get("arr_estimated_utc")),
+            arr_actual_utc=parse_utc(data.get("arr_actual_utc")),
         )
 
     @property
@@ -82,6 +100,16 @@ class FlightSnapshot:
     def arr_expected(self) -> datetime | None:
         """Лучшее известное время прилёта: факт, иначе прогноз."""
         return self.arr_actual or self.arr_estimated
+
+    @property
+    def dep_at_utc(self) -> datetime | None:
+        """Когда самолёт вылетел или вылетит (UTC): факт, прогноз, иначе план."""
+        return self.dep_actual_utc or self.dep_estimated_utc or self.dep_time_utc
+
+    @property
+    def arr_at_utc(self) -> datetime | None:
+        """Когда самолёт сел или сядет (UTC): факт, прогноз, иначе план."""
+        return self.arr_actual_utc or self.arr_estimated_utc or self.arr_time_utc
 
     @property
     def dep_delay_min(self) -> int | None:
